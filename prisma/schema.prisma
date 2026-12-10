@@ -1,0 +1,218 @@
+// ระบบบันทึกพนักงานทดแทน — โครงสร้างฐานข้อมูล 11 ตาราง ตามเอกสารออกแบบ
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+/// M_Company: สังกัดที่ออกใบเบิก (SPE / PNC)
+model Company {
+  id          Int          @id @default(autoincrement())
+  code        String       @unique // SPE, PNC
+  nameTh      String
+  nameEn      String
+  name005     String?      // ชื่อที่หัวรายงาน 005
+  address     String?      // ที่อยู่ท้ายใบเบิก
+  phone       String?
+  fax         String?
+  customers   Customer[]
+  employees   Employee[]
+  substitutes Substitute[]
+  batches     ClaimBatch[]
+}
+
+/// M_Customer: หน่วยงานลูกค้า
+model Customer {
+  id            Int            @id @default(autoincrement())
+  companyId     Int            // สังกัดที่ถือสัญญาหน่วยงาน
+  company       Company        @relation(fields: [companyId], references: [id])
+  name          String         @unique // ชื่อตามไฟล์ฐานข้อมูล (หน่วยงานที่ประจำ ไทย)
+  nameEn        String?
+  shortName     String         // ชื่อย่อที่ใช้ในรายงาน 005
+  penaltyPerDay Int            @default(0)
+  status        String         @default("ใช้งาน") // ใช้งาน / ไม่ใช้งาน / หมดสัญญา
+  tors          Tor[]
+  employees     Employee[]
+  substitutions Substitution[]
+}
+
+/// M_TOR: จำนวนอัตราตามสัญญา แยกตามชุดตำแหน่งของรายงาน 005
+model Tor {
+  id            Int            @id @default(autoincrement())
+  customerId    Int
+  customer      Customer       @relation(fields: [customerId], references: [id])
+  reportGroup   String         // ธุรการ / พขร.
+  positionName  String         // ตำแหน่งตามไฟล์ฐานข้อมูล เช่น พนักงานธุรการ
+  rowLabel      String         // ชื่อแถวในรายงาน 005
+  torCount      Int
+  salaryRate    Int            // อัตราเงินเดือนของตำแหน่ง ใช้กับกลุ่ม C
+  reportSeq     Int            @default(0)
+  effectiveFrom DateTime       @default(now()) @db.Date
+  positions     Position[]
+  employees     Employee[]
+  substitutions Substitution[]
+
+  @@unique([customerId, positionName])
+}
+
+/// M_Position: อัตรารายตำแหน่ง (1 แถวต่อ 1 อัตรา TOR)
+model Position {
+  id         Int       @id @default(autoincrement())
+  torId      Int
+  tor        Tor       @relation(fields: [torId], references: [id])
+  seq        Int
+  status     String    // มีคนครอง / ว่าง / ชะลอการจ้าง
+  employeeId Int?      @unique
+  employee   Employee? @relation(fields: [employeeId], references: [id])
+  vacantFrom DateTime? @db.Date
+
+  @@unique([torId, seq])
+}
+
+/// M_Employee: พนักงานประจำ (12 คอลัมน์ตามไฟล์ + ข้อมูลที่ดูแลในระบบ)
+model Employee {
+  id           Int            @id @default(autoincrement())
+  companyId    Int
+  company      Company        @relation(fields: [companyId], references: [id])
+  code         String         @unique
+  nameTh       String
+  nameEn       String?
+  positionTh   String
+  positionEn   String?
+  unitTh       String
+  unitEn       String?
+  startDate    DateTime?      @db.Date
+  salary       Int
+  contractText String?
+  penalty      Int            @default(0)
+  customerId   Int
+  customer     Customer       @relation(fields: [customerId], references: [id])
+  torId        Int?
+  tor          Tor?           @relation(fields: [torId], references: [id])
+  resignDate   DateTime?      @db.Date
+  status       String         @default("ทำงาน") // ทำงาน / ลาออก / พักงาน
+  position     Position?
+  absences     Substitution[]
+  updatedAt    DateTime       @updatedAt
+}
+
+/// M_Substitute: พนักงานทดแทน
+model Substitute {
+  id            Int            @id @default(autoincrement())
+  code          String         @unique
+  name          String
+  type          String         // On call / กองกลาง-แมส
+  companyId     Int?
+  company       Company?       @relation(fields: [companyId], references: [id])
+  phone         String?
+  bankName      String?
+  accountType   String?
+  accountNo     String?
+  defaultWage   Int            @default(0)
+  defaultTravel Int            @default(0)
+  active        Boolean        @default(true)
+  substitutions Substitution[]
+  vouchers      ClaimVoucher[]
+}
+
+/// M_LeaveType: ประเภทการลา
+model LeaveType {
+  code          String         @id
+  name          String
+  group         String         // A, B1, B2, B3, C
+  sortOrder     Int            @default(0)
+  active        Boolean        @default(true)
+  substitutions Substitution[]
+}
+
+/// T_Substitution: รายการแทนงานรายวัน
+model Substitution {
+  id              Int           @id @default(autoincrement())
+  jobId           String        @unique
+  workDate        DateTime      @db.Date
+  customerId      Int
+  customer        Customer      @relation(fields: [customerId], references: [id])
+  torId           Int
+  tor             Tor           @relation(fields: [torId], references: [id])
+  absentEmpId     Int?
+  absentEmp       Employee?     @relation(fields: [absentEmpId], references: [id])
+  leaveCode       String
+  leaveType       LeaveType     @relation(fields: [leaveCode], references: [code])
+  subId           Int?
+  sub             Substitute?   @relation(fields: [subId], references: [id])
+  subWage         Int           @default(0)
+  travelCost      Int           @default(0)
+  salarySnapshot  Int           @default(0)
+  wageDeduct      Int           @default(0)
+  contractPenalty Int           @default(0)
+  otherPenalty    Int           @default(0)
+  customerPenalty Int           @default(0)
+  costDiff        Int           @default(0)
+  claimStatus     String        @default("ยังไม่เบิก") // ยังไม่เบิก / อยู่ในรอบเบิก / เบิกแล้ว / ไม่ต้องเบิก
+  voucherId       Int?
+  voucher         ClaimVoucher? @relation(fields: [voucherId], references: [id])
+  claimedDate     DateTime?     @db.Date
+  remark          String?
+  createdBy       String?
+  createdAt       DateTime      @default(now())
+  updatedBy       String?
+  updatedAt       DateTime      @updatedAt
+
+  @@index([workDate])
+  @@index([customerId, workDate])
+}
+
+/// T_ClaimBatch: รอบเบิก
+model ClaimBatch {
+  id          Int            @id @default(autoincrement())
+  batchNo     String         @unique
+  companyId   Int
+  company     Company        @relation(fields: [companyId], references: [id])
+  claimant    String
+  claimDate   DateTime       @db.Date
+  dueDate     DateTime?      @db.Date
+  status      String         @default("รอเบิก") // รอเบิก / เบิกแล้ว / ยกเลิก
+  paidDate    DateTime?      @db.Date
+  remark      String?
+  createdAt   DateTime       @default(now())
+  vouchers    ClaimVoucher[]
+}
+
+/// T_ClaimVoucher: ใบเบิกรายบุคคล (1 ใบต่อพนักงานทดแทน 1 คนในรอบ)
+model ClaimVoucher {
+  id            Int            @id @default(autoincrement())
+  batchId       Int
+  batch         ClaimBatch     @relation(fields: [batchId], references: [id])
+  voucherNo     String         @unique
+  subId         Int
+  sub           Substitute     @relation(fields: [subId], references: [id])
+  totalWage     Int
+  totalTravel   Int
+  total         Int
+  substitutions Substitution[]
+}
+
+/// T_ImportLog: ประวัติการนำเข้าไฟล์
+model ImportLog {
+  id        Int      @id @default(autoincrement())
+  kind      String   // employee
+  fileName  String
+  status    String   // preview / applied / cancelled
+  summary   Json
+  payload   Json
+  createdAt DateTime @default(now())
+  appliedAt DateTime?
+}
+
+/// ผู้ใช้งานระบบ (เข้าสู่ระบบอย่างเดียว ไม่แบ่งสิทธิ์)
+model AppUser {
+  id           Int      @id @default(autoincrement())
+  username     String   @unique
+  displayName  String
+  passwordHash String
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+}

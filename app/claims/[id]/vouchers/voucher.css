@@ -1,0 +1,30 @@
+.vouchers .voucher { background: #fff; width: 210mm; min-height: 297mm; margin: 0 auto 16px; padding: 12mm 14mm; display: flex; flex-direction: column; font-size: 13px; box-shadow: 0 0 4px rgba(0,0,0,.15); }
+.vouchers header { text-align: center; }
+.vouchers .co-en { font-size: 20px; font-weight: 700; color: #1f3a68; }
+.vouchers .co-th { font-size: 15px; font-weight: 600; }
+.vouchers .title { font-size: 15px; margin-top: 4px; }
+.vouchers .right { text-align: right; }
+.vouchers .small { font-size: 11px; color: #666; }
+.vouchers .line { margin: 3px 0; }
+.vouchers table.items { width: 100%; border-collapse: collapse; margin-top: 6px; }
+.vouchers table.items th, .vouchers table.items td { border: 1px dotted #555; padding: 2px 5px; }
+.vouchers table.items td.num { text-align: right; }
+.vouchers .spacer { flex: 1; min-height: 20px; border-bottom: 2px solid #c0392b; margin-bottom: 8px; }
+.vouchers .totals { display: flex; justify-content: space-between; align-items: flex-start; }
+.vouchers .words { border: 1px dotted #555; padding: 4px 30px; margin-top: 4px; }
+.vouchers .sums { text-align: right; }
+.vouchers .sums span { display: inline-block; min-width: 90px; border: 1px dotted #555; padding: 1px 4px; }
+.vouchers .sums .net span { color: #c0392b; font-weight: 700; }
+.vouchers .signs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 12px; }
+.vouchers .sign { border: 2px solid #c0392b; padding: 6px 8px; line-height: 1.9; }
+.vouchers .sign b { text-decoration: underline; }
+.vouchers .sig { margin-top: 8px; }
+.vouchers .center { text-align: center; }
+.vouchers .box { display: inline-block; width: 14px; height: 14px; border: 1px solid #333; text-align: center; line-height: 13px; font-size: 11px; vertical-align: middle; }
+.vouchers .pay { display: grid; grid-template-columns: 1.3fr 1fr 1fr 1fr; gap: 8px; margin-top: 14px; }
+.vouchers .payers { display: grid; grid-template-columns: 1fr 1fr; text-align: center; margin-top: 16px; line-height: 1.8; }
+.vouchers footer { text-align: center; font-size: 11px; margin-top: 10px; }
+@media print {
+  @page { size: A4; margin: 0; }
+  .vouchers .voucher { box-shadow: none; margin: 0; page-break-after: always; }
+}
