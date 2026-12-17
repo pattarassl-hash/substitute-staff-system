@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>สแกน QR รับงาน · Speedy</title>
+<link rel="manifest" href="manifest.json">
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+<style>
+  html,body{margin:0;height:100%;background:#000;color:#fff;font-family:Tahoma,'Sarabun',sans-serif}
+  #wrap{position:fixed;inset:0;overflow:hidden}
+  video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+  #frame{position:absolute;left:50%;top:45%;width:68vmin;height:68vmin;transform:translate(-50%,-50%);
+    border-radius:18px;box-shadow:0 0 0 200vmax rgba(0,0,0,.45);outline:3px solid #22c55e}
+  #frame.ok{outline-color:#facc15}
+  #line{position:absolute;left:6%;right:6%;height:2px;background:#22c55e;top:10%;animation:sweep 1.8s ease-in-out infinite alternate}
+  @keyframes sweep{to{top:90%}}
+  #top{position:absolute;top:0;left:0;right:0;padding:calc(env(safe-area-inset-top) + 14px) 16px 10px;text-align:center;font-size:18px;font-weight:700;background:linear-gradient(#000a,#0000)}
+  #msg{position:absolute;left:0;right:0;top:calc(45% + 38vmin);text-align:center;font-size:16px;padding:0 20px}
+  #bar{position:absolute;left:0;right:0;bottom:0;padding:14px 16px calc(env(safe-area-inset-bottom) + 18px);display:flex;gap:10px;background:linear-gradient(#0000,#000c)}
+  button,a.btn{flex:1;font:inherit;font-size:16px;font-weight:700;border:0;border-radius:12px;padding:14px 8px;color:#fff;background:#334155;text-align:center;text-decoration:none}
+  #torch.on{background:#facc15;color:#000}
+  #err{display:none;position:absolute;inset:0;background:#0f172a;padding:40px 22px;font-size:16px;line-height:1.6}
+  #err b{color:#facc15}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <video id="v" playsinline muted autoplay></video>
+  <div id="frame"><div id="line"></div></div>
+  <div id="top">📷 สแกน QR รับงาน</div>
+  <div id="msg">เล็ง QR บนใบปะหน้า/สติกเกอร์ให้อยู่ในกรอบ</div>
+  <div id="bar">
+    <button id="torch" hidden>🔦 ไฟฉาย</button>
+    <a class="btn" id="back" href="#">↩️ กลับเข้าระบบ</a>
+  </div>
+  <div id="err"></div>
+</div>
+<script>
+/* ===== ตั้งค่า: ลิงก์เว็บแอป (Apps Script /exec) ===== */
+const DEFAULT_APP = 'https://script.google.com/macros/s/AKfycbzj6REdQ71gSJTasYF-aQc8U8o93XisakVIReUOHYWIhSqK-x_86SRA1K4WitjbZeBi/exec';
+// รับลิงก์จาก ?app= ได้ แต่ต้องเป็นเว็บแอปของ Google เท่านั้น (กันพาไปเว็บอื่น)
+const qApp = new URLSearchParams(location.search).get('app') || '';
+const APP = /^https:\/\/script\.google\.com\/(a\/[^/]+\/)?macros\/s\/[\w-]+\/exec$/.test(qApp) ? qApp : DEFAULT_APP;
+const $ = id => document.getElementById(id);
+$('back').href = APP;
+
+let stream = null, detector = null, done = false;
+const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+function fail(html) { $('err').style.display = 'block'; $('err').innerHTML = html + `<p><a class="btn" style="display:block;margin-top:20px;background:#2563eb" href="${APP}">↩️ กลับเข้าระบบ</a></p>`; }
+
+async function start() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
+    return fail('⚠️ เบราว์เซอร์นี้เปิดกล้องไม่ได้<br>กรุณาเปิดหน้านี้ด้วย <b>Chrome</b> (Android) หรือ <b>Safari</b> (iPhone)');
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+  } catch (e) {
+    return fail('⚠️ ยังไม่ได้อนุญาตให้ใช้กล้อง<br>แตะไอคอน 🔒 ข้างช่องที่อยู่เว็บ → <b>สิทธิ์ / Permissions</b> → <b>กล้อง: อนุญาต</b> แล้วโหลดหน้านี้ใหม่');
+  }
+  const v = $('v'); v.srcObject = stream; await v.play().catch(() => {});
+  if ('BarcodeDetector' in window) { try { const f = await BarcodeDetector.getSupportedFormats(); if (f.includes('qr_code')) detector = new BarcodeDetector({ formats: ['qr_code'] }); } catch (e) {} }
+  // ไฟฉาย (ถ้ามือถือรองรับ)
+  const track = stream.getVideoTracks()[0];
+  try { if (track.getCapabilities && track.getCapabilities().torch) { const b = $('torch'); b.hidden = false; let on = false;
+    b.onclick = async () => { on = !on; await track.applyConstraints({ advanced: [{ torch: on }] }); b.classList.toggle('on', on); }; } } catch (e) {}
+  loop();
+}
+
+async function decode(v) {
+  const w = v.videoWidth, h = v.videoHeight; if (!w || !h) return null;
+  if (detector) { const c = await detector.detect(v); return c.length ? c[0].rawValue : null; }
+  if (typeof jsQR === 'undefined') return null;
+  // อ่านเฉพาะกลางภาพ (ตรงกรอบ) ให้เร็ว
+  const side = Math.min(w, h) * 0.8, sx = (w - side) / 2, sy = (h - side) / 2, s = Math.min(1, 640 / side);
+  canvas.width = canvas.height = Math.round(side * s);
+  ctx.drawImage(v, sx, sy, side, side, 0, 0, canvas.width, canvas.height);
+  const d = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const r = jsQR(d.data, d.width, d.height, { inversionAttempts: 'dontInvert' });
+  return r ? r.data : null;
+}
+
+async function loop() {
+  if (done) return;
+  let text = null;
+  try { text = await decode($('v')); } catch (e) {}
+  const m = text && /JOB-\d{6}-\d{3,}/i.exec(text);
+  if (m) {
+    done = true;
+    const id = m[0].toUpperCase();
+    $('frame').classList.add('ok'); $('msg').innerHTML = '✅ พบใบงาน <b>' + id + '</b><br>กำลังเปิดหน้ารับงาน...';
+    try { navigator.vibrate && navigator.vibrate(120); } catch (e) {}
+    stream && stream.getTracks().forEach(t => t.stop());
+    location.href = APP + '?job=' + encodeURIComponent(id);
+    return;
+  }
+  if (text) $('msg').textContent = '⚠️ QR นี้ไม่ใช่ใบงานของระบบ';
+  setTimeout(() => requestAnimationFrame(loop), 120);
+}
+start();
+</script>
+</body>
+</html>
